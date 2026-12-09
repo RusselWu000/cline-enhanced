@@ -2,6 +2,7 @@
 @import "@fontsource-variable/geist-mono";
 @import "tailwindcss";
 @import "tw-animate-css";
+@import "katex/dist/katex.min.css";
 @import "@cline/ui/theme/index.css";
 @import "@cline/ui/components.css";
 @import "@cline/ui/components/agent-chat.css";

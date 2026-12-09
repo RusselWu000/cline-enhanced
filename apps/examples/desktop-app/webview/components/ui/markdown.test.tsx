@@ -235,6 +235,29 @@ const ready = true;
 		expect(html).not.toContain('data-streamdown="link"');
 	});
 
+	test("renders LaTeX math expressions with KaTeX classes", () => {
+		const html = renderToStaticMarkup(
+			<MemoizedMarkdown
+				content={"Inline math: $E=mc^2$\n\nBlock math:\n\n$$\na^2 + b^2 = c^2\n$$"}
+			/>,
+		);
+
+		expect(html).toContain("katex");
+		expect(html).toContain("katex-display");
+	});
+
+	test("renders LaTeX math accents (hat, tilde, bar, vec, ddot)", () => {
+		const html = renderToStaticMarkup(
+			<MemoizedMarkdown
+				content={"Accents: $\\hat{y}, \\tilde{x}, \\bar{E}, \\vec{F}, \\ddot{r}$"}
+			/>,
+		);
+
+		expect(html).toContain("katex");
+		expect(html).toContain("accent");
+		expect(html).toContain("accent-body");
+	} );
+
 	test("does not expose unsafe script URLs or raw scripts", () => {
 		const html = renderToStaticMarkup(
 			<MemoizedMarkdown

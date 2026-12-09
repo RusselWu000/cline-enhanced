@@ -7,13 +7,14 @@ import {
 import { createMermaidRenderer } from "@cline/ui/components/mermaid-block";
 import type { MermaidModuleLoader } from "@cline/ui/components/mermaid-diagram";
 import { cjk } from "@streamdown/cjk";
+import { createMathPlugin } from "@streamdown/math";
 import type {
 	ComponentProps,
 	MouseEvent,
 	PointerEvent,
 	ReactNode,
 } from "react";
-import { isValidElement, memo, useMemo, useRef, useState } from "react";
+import { isValidElement, memo, useEffect, useMemo, useRef, useState } from "react";
 import {
 	type Components,
 	defaultRemarkPlugins,
@@ -44,6 +45,7 @@ export function createDesktopMarkdownPlugins(loader?: MermaidModuleLoader) {
 	return {
 		cjk,
 		code: markdownCodeHighlighter,
+		math: createMathPlugin({ singleDollarTextMath: true }),
 		renderers: [createMermaidRenderer(loader)],
 	};
 }
@@ -395,6 +397,7 @@ export const MemoizedMarkdown = memo(
 		/** Exact `/command` and `@path` tokens to render as composer chips. */
 		chipTokens?: ReadonlySet<string>;
 	}) => {
+		const containerRef = useRef<HTMLDivElement>(null);
 		const {
 			captureDiagramLink,
 			pendingUrl,
@@ -412,12 +415,111 @@ export const MemoizedMarkdown = memo(
 			[chipTokens],
 		);
 
+		// Global selection copy listener for LaTeX formulas
+		useEffect(() => {
+			const handleCopy = (event: ClipboardEvent) => {
+				const selection = window.getSelection();
+				if (!selection || selection.isCollapsed || selection.rangeCount === 0) return;
+
+				const range = selection.getRangeAt(0);
+
+				const getClosestKatex = (node: Node | null): Element | null => {
+					if (!node) return null;
+					const el = node.nodeType === Node.ELEMENT_NODE ? (node as Element) : node.parentElement;
+					return el ? el.closest(".katex, .katex-display") : null;
+				};
+
+				const startKatex = getClosestKatex(range.startContainer);
+				const endKatex = getClosestKatex(range.endContainer);
+
+				const getKaTeXFormattedString = (katexEl: Element): string => {
+					const texSource = katexEl.querySelector('annotation[encoding="application/x-tex"]')?.textContent;
+					if (!texSource) return "";
+					const isDisplay = katexEl.classList.contains("katex-display") || katexEl.closest(".katex-display") !== null;
+					return isDisplay ? `$$\n${texSource.trim()}\n$$` : `$${texSource.trim()}$`;
+				};
+
+				// 1. Single formula selection (start and end within same KaTeX element)
+				if (startKatex && startKatex === endKatex) {
+					const katexRoot = startKatex.closest(".katex-display") || startKatex.closest(".katex") || startKatex;
+					const formatted = getKaTeXFormattedString(katexRoot);
+					if (formatted && event.clipboardData) {
+						event.clipboardData.setData("text/plain", formatted);
+						event.preventDefault();
+						return;
+					}
+				}
+
+				// 2. Check all .katex / .katex-display elements intersected by selection
+				const allKatex = Array.from(document.querySelectorAll(".katex, .katex-display"));
+				const intersectingKatex = allKatex.filter((el) => {
+					if (el.classList.contains("katex") && el.closest(".katex-display")) return false;
+					try {
+						return range.intersectsNode(el);
+					} catch {
+						return false;
+					}
+				});
+
+				if (intersectingKatex.length === 0) return;
+
+				// 3. Selection contains text + math formula(s)
+				const container = document.createElement("div");
+				container.appendChild(range.cloneContents());
+
+				const katexTargets = Array.from(container.querySelectorAll(".katex-display, .katex")).filter(
+					(el) => !el.parentElement?.closest(".katex-display, .katex"),
+				);
+
+				katexTargets.forEach((katexEl) => {
+					const formatted = getKaTeXFormattedString(katexEl);
+					if (formatted) {
+						katexEl.replaceWith(document.createTextNode(formatted));
+					}
+				});
+
+				if (startKatex && container.querySelectorAll(".katex, .katex-display").length > 0) {
+					container.querySelectorAll(".katex, .katex-display").forEach((katexEl) => {
+						const formatted = getKaTeXFormattedString(katexEl);
+						if (formatted) {
+							katexEl.replaceWith(document.createTextNode(formatted));
+						}
+					});
+				}
+
+				let text = container.textContent || "";
+
+				// If only one formula was selected (plus optional surrounding whitespace/newlines), return pristine formula
+				if (intersectingKatex.length === 1) {
+					const singleFormatted = getKaTeXFormattedString(intersectingKatex[0]);
+					if (singleFormatted) {
+						const textWithoutFormula = text.replace(singleFormatted, "").trim();
+						if (textWithoutFormula === "" || textWithoutFormula.length === 0) {
+							text = singleFormatted;
+						}
+					}
+				}
+
+				// Ensure text never starts with a leading newline
+				text = text.replace(/^\n+/, "");
+
+				if (text && event.clipboardData) {
+					event.clipboardData.setData("text/plain", text);
+					event.preventDefault();
+				}
+			};
+
+			document.addEventListener("copy", handleCopy);
+			return () => document.removeEventListener("copy", handleCopy);
+		}, []);
+
 		return (
 			// `contents` keeps the wrapper out of layout while still receiving
 			// events from the diagram subtree. Capture phase is required: the
 			// anchors are injected SVG markup, so they cannot carry their own
 			// React handlers.
 			<div
+				ref={containerRef}
 				className="contents"
 				onClickCapture={captureDiagramLink}
 				onPointerDownCapture={recordDiagramLinkPress}

@@ -186,12 +186,61 @@ const ChatView = ({ isHidden, showAnnouncement, hideAnnouncement, showHistoryVie
 						// For code blocks or elements with pre-formatted white-space, get plain text.
 						textToCopy = selection.toString()
 					} else {
-						// For other content, use the existing HTML-to-Markdown conversion
-						const clonedSelection = range.cloneContents()
-						const div = document.createElement("div")
-						div.appendChild(clonedSelection)
-						const selectedHtml = div.innerHTML
-						textToCopy = await convertHtmlToMarkdown(selectedHtml)
+						// Helper functions to handle KaTeX formula extraction
+						const getClosestKatex = (node: Node | null): Element | null => {
+							if (!node) return null
+							const el = node.nodeType === Node.ELEMENT_NODE ? (node as Element) : node.parentElement
+							return el ? el.closest(".katex, .katex-display") : null
+						}
+
+						const getKaTeXFormattedString = (katexEl: Element): string => {
+							const texSource = katexEl.querySelector('annotation[encoding="application/x-tex"]')?.textContent
+							if (!texSource) return ""
+							const isDisplay = katexEl.classList.contains("katex-display") || katexEl.closest(".katex-display") !== null
+							return isDisplay ? `$$\n${texSource.trim()}\n$$` : `$${texSource.trim()}$`
+						}
+
+						const startKatex = getClosestKatex(range.startContainer)
+						const endKatex = getClosestKatex(range.endContainer)
+
+						// 1. Single formula selection (start and end within same KaTeX element)
+						if (startKatex && startKatex === endKatex) {
+							const katexRoot = startKatex.closest(".katex-display") || startKatex.closest(".katex") || startKatex
+							const formatted = getKaTeXFormattedString(katexRoot)
+							if (formatted) {
+								textToCopy = formatted
+							}
+						}
+
+						if (!textToCopy) {
+							// 2. Multi-element or partial text selection containing KaTeX formula(s)
+							const clonedSelection = range.cloneContents()
+							const div = document.createElement("div")
+							div.appendChild(clonedSelection)
+
+							const katexTargets = Array.from(div.querySelectorAll(".katex-display, .katex")).filter(
+								(el) => !el.parentElement?.closest(".katex-display, .katex"),
+							)
+
+							katexTargets.forEach((katexEl) => {
+								const formatted = getKaTeXFormattedString(katexEl)
+								if (formatted) {
+									katexEl.replaceWith(document.createTextNode(formatted))
+								}
+							})
+
+							if (startKatex && div.querySelectorAll(".katex, .katex-display").length > 0) {
+								div.querySelectorAll(".katex, .katex-display").forEach((katexEl) => {
+									const formatted = getKaTeXFormattedString(katexEl)
+									if (formatted) {
+										katexEl.replaceWith(document.createTextNode(formatted))
+									}
+								})
+							}
+
+							const selectedHtml = div.innerHTML
+							textToCopy = await convertHtmlToMarkdown(selectedHtml)
+						}
 					}
 
 					if (textToCopy !== null) {

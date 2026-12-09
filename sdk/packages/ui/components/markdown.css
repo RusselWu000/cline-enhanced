@@ -488,3 +488,31 @@
 	height: 100%;
 	align-items: center;
 }
+
+/* KaTeX math isolation from Tailwind preflight & host typography resets */
+:where(.katex, .katex *) {
+	box-sizing: content-box;
+}
+
+.katex {
+	letter-spacing: normal;
+	word-spacing: normal;
+}
+
+.katex span:not(.smash) {
+	line-height: inherit;
+}
+
+.katex svg {
+	max-width: none;
+}
+
+.katex-display {
+	display: block;
+	margin: 1em 0;
+	text-align: center;
+	overflow-x: auto;
+	overflow-y: hidden;
+	padding: 0.2em 0;
+}
+
